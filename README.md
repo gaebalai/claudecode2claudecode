@@ -2,8 +2,6 @@
 
 **Cross-project communication between Claude Code sessions.**
 
-## 한국어
-
 서로 다른 프로젝트 디렉토리에서 실행되는 Claude Code 세션들이 파일 기반 메일박스와 실시간 webhook 알림을 통해 메시지를 주고받을 수 있습니다.
 
 ### 작동 원리
