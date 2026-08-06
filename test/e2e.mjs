@@ -139,7 +139,7 @@ async function main() {
 
   // ---- 6. broadcast --------------------------------------------------------
   console.log("\n6. broadcast");
-  const gamma = await openSession("gamma", "figure_editor");
+  const gamma = await openSession("gamma", "reviewer");
   await sleep(300);
   const bc = await call(alpha, "send", { to: "*", subject: "ANNOUNCE", body: "v16 palette rule changed." });
   check("broadcast hit both peers", bc.includes("beta:") && bc.includes("gamma:"), bc);
@@ -160,7 +160,7 @@ async function main() {
   });
   check("send to offline peer queues instead of failing", offlineSend.includes("queued"), offlineSend);
 
-  const gamma2 = await openSession("gamma", "figure_editor");
+  const gamma2 = await openSession("gamma", "reviewer");
   await sleep(300);
   // No push can possibly reach this process: the message predates it. Upstream
   // watch would block for the full timeout here.
@@ -187,13 +187,13 @@ async function main() {
 
   // ---- 9. mail for a session that has never existed -----------------------
   console.log("\n9. leaving mail for a session that is not up yet");
-  const noBox = await call(alpha, "send", { to: "future-session", subject: "welcome", body: "read 4_docs/x.md" });
+  const noBox = await call(alpha, "send", { to: "future-session", subject: "welcome", body: "read docs/x.md" });
   check("unregistered id refused by default", noBox.includes("NOT REGISTERED"), noBox);
 
   const madeBox = await call(alpha, "send", {
     to: "future-session",
     subject: "welcome",
-    body: "read 4_docs/x.md",
+    body: "read docs/x.md",
     createMailbox: true,
   });
   check("createMailbox queues it", madeBox.includes("NEW mailbox"), madeBox);
@@ -204,7 +204,7 @@ async function main() {
   const future = await openSession("future-session", "late");
   await sleep(300);
   const delivered = await call(future, "watch", { timeoutSeconds: 10 });
-  check("mail is delivered on first registration", delivered.includes("read 4_docs/x.md"), delivered.slice(0, 200));
+  check("mail is delivered on first registration", delivered.includes("read docs/x.md"), delivered.slice(0, 200));
   await future.close();
 
   await alpha.close();

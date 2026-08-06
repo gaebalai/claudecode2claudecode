@@ -2,24 +2,16 @@
 
 Lets two Claude Code sessions talk to each other: one calls `send`, the other's blocked `watch`
 returns immediately with the message. Works between sessions in *different* repos and between
-several sessions in the *same* repo (master + analyst + figure_editor).
+several sessions in the *same* repo (one planning, one implementing, one reviewing).
 
-Forked from [gaebalai/claudecode2claudecode](https://github.com/gaebalai/claudecode2claudecode)
-(MIT) at `b90b10dd` — see [PATCHES.md](PATCHES.md) for every divergence and why.
-
-**This directory is its own git repo**, branched from upstream's history:
-
-```bash
-git diff upstream/main..snubh    # our patches, as a diff
-git fetch upstream && git rebase upstream/main && bash install.sh   # take upstream updates
-```
+See [PATCHES.md](PATCHES.md) for what changed against v1.0.0 and why.
 
 ## How it works
 
 ```
-session A (master-v16)                       session B (analyst-w12)
+session A (planner)                          session B (api-worker)
 ──────────────────────                       ───────────────────────
-send(to:"analyst-w12", …)                    watch()   ← blocked
+send(to:"api-worker", …)                     watch()   ← blocked
    │                                              ▲
    ├─ 1. write JSON to B's inbox/new              │
    └─ 2. POST 127.0.0.1:<B's port>/notify ────────┘
@@ -37,12 +29,13 @@ send(to:"analyst-w12", …)                    watch()   ← blocked
 ## Install
 
 ```bash
-bash /data/user3/git_repo/claude_repo/tools/claudecode2claudecode/install.sh            # build here
-bash .../install.sh --wire /path/to/project                                             # + write that project's .mcp.json
+git clone https://github.com/gaebalai/claudecode2claudecode.git
+cd claudecode2claudecode
+bash install.sh                          # deps + build + smoke test
+bash install.sh --wire /path/to/project  # ... and write that project's .mcp.json
 ```
 
-`install.sh` is idempotent: `npm ci` (or `install`), `tsc`, then a smoke test.
-`dist/` is gitignored, so **re-run it after every clone or `git pull` on a new machine.**
+`install.sh` is idempotent. `dist/` is gitignored, so **re-run it after every clone or pull.**
 
 Wiring a project by hand — `.mcp.json` at the project root:
 
@@ -51,7 +44,7 @@ Wiring a project by hand — `.mcp.json` at the project root:
   "mcpServers": {
     "c2c": {
       "command": "node",
-      "args": ["/data/user3/git_repo/claude_repo/tools/claudecode2claudecode/dist/index.js"],
+      "args": ["/absolute/path/to/claudecode2claudecode/dist/index.js"],
       "timeout": 660000,
       "env": {
         "C2C_ID":   "${C2C_ID:-}",
@@ -74,8 +67,8 @@ approval is ignored until the workspace is trusted).
 ## Launch a session with an identity
 
 ```bash
-C2C_ID=master-v16  C2C_ROLE=master  C2C_DESC="v16 figure set" claude
-C2C_ID=analyst-w12 C2C_ROLE=analyst C2C_DESC="W12 endpoint LMM" claude
+C2C_ID=planner    C2C_ROLE=planner C2C_DESC="breaking down the migration" claude
+C2C_ID=api-worker C2C_ROLE=worker  C2C_DESC="implementing the API half"  claude
 ```
 
 The server auto-registers at startup, so the session is reachable from its first turn. Without
@@ -107,8 +100,8 @@ still retrievable with `history`.
 ## Limits worth knowing
 
 - **A session only learns about mail when it calls `inbox`/`watch`.** Nothing can interrupt an
-  idle session from outside. The `c2c_notify.py` hook (see the AG project's `.claude/hooks/`)
-  is the workaround: it injects an unread count on `SessionStart` and on each `UserPromptSubmit`.
+  idle session from outside. A Claude Code `SessionStart` /
+  `UserPromptSubmit` hook that counts files in `inbox/new` closes the gap for human-driven sessions.
 - **`watch` blocks the whole session** while it waits — that session can do nothing else. Use it
   when you are deliberately waiting on a peer, not as an ambient listener.
 - **600 s cap on `watch`** is deliberate: Claude Code aborts a stdio MCP call that is idle for

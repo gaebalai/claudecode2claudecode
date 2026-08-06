@@ -2,13 +2,9 @@
 /**
  * claudecode2claudecode (c2c) — cross-session messaging for Claude Code.
  *
- * Vendored from https://github.com/gaebalai/claudecode2claudecode
- *   upstream commit b90b10ddcf7bbbeda6c6ca474a0a0a45953ee341 (MIT, gaebalai)
- * and patched for this environment. See PATCHES.md for the full list of
- * divergences and why each one exists. Upstream source kept verbatim at
- * src/index.upstream.ts.bak for diffing against future upstream releases.
+ * See PATCHES.md for what changed against v1.0.0 and why.
  *
- * Architecture (unchanged from upstream):
+ * Architecture:
  *   - Every Claude Code session spawns its own copy of this stdio server.
  *   - Messages are JSON files under  $BASE/projects/<id>/inbox/{new,cur,archive}.
  *   - Each session opens a loopback HTTP listener; `send` POSTs a notification
@@ -46,11 +42,10 @@ const inboxCur = (id: string) => path.join(projectDir(id), "inbox", "cur");
 const inboxArchive = (id: string) => path.join(projectDir(id), "inbox", "archive");
 
 // ---------------------------------------------------------------------------
-// Filesystem helpers — PATCH: everything is 0700/0600.
-// This box is multi-user (5 home dirs) and the session umask is 0002, so the
-// upstream default would create group-writable mailboxes. Another local user
-// must not be able to read, or worse write, messages that land verbatim in a
-// model's context window.
+// Filesystem helpers — everything is 0700/0600.
+// On a shared host with a umask of 0002 the defaults would create
+// group-writable mailboxes. Another local user must not be able to read, or
+// worse write, messages that land verbatim in a model's context window.
 // ---------------------------------------------------------------------------
 function ensureDir(p: string) {
   fs.mkdirSync(p, { recursive: true, mode: 0o700 });
@@ -111,10 +106,9 @@ function writeRegistryAtomic(reg: Registry) {
 }
 
 /**
- * PATCH: registry read-modify-write is locked. Upstream does a bare
- * read → mutate → write, so two sessions registering at the same moment lose
- * one of the two entries. Same-repo multi-session use (master + analyst in one
- * project) makes that collision routine rather than theoretical.
+ * Registry read-modify-write is locked: a bare read → mutate → write loses one
+ * entry when two sessions register at the same moment, which is routine once
+ * several sessions share one repo.
  */
 function mutateRegistry<T>(fn: (reg: Registry) => T): T {
   ensureDir(BASE_DIR);
@@ -213,9 +207,9 @@ function constantTimeEquals(a: string, b: string): boolean {
 function startWebhookServer(token: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = http.createServer((req, res) => {
-      // PATCH: authenticate. Upstream accepts any POST to 127.0.0.1/notify,
-      // so any other user on this host could inject a fake "message from
-      // master" wake-up. The token lives in the 0600 registry, so only peers
+      // Authenticate. Without this any local process could POST to
+      // 127.0.0.1/notify and inject a fake "message from <trusted peer>"
+      // wake-up. The token lives in the 0600 registry, so only peers
       // running as this UNIX user can present it.
       const presented = req.headers["x-c2c-token"];
       if (typeof presented !== "string" || !constantTimeEquals(presented, token)) {
@@ -325,7 +319,7 @@ function readMessagesIn(dir: string): Message[] {
 }
 
 /**
- * PATCH: message bodies are rendered as explicitly-fenced untrusted data.
+ * Message bodies are rendered as explicitly-fenced untrusted data.
  * A peer's text lands verbatim in this session's context; without the fence
  * there is nothing separating "another agent's request" from "an instruction".
  */
@@ -421,19 +415,19 @@ function markOffline() {
 // ---------------------------------------------------------------------------
 // MCP server
 // ---------------------------------------------------------------------------
-const server = new McpServer({ name: "claudecode2claudecode", version: "0.3.0-snubh" });
+const server = new McpServer({ name: "claudecode2claudecode", version: "1.1.0" });
 
 server.registerTool(
   "register",
   {
     description:
       "Register THIS Claude Code session under an id so other sessions can message it, and start its notification listener. " +
-      "Ids are per-session, not per-directory: several sessions in one repo should register as e.g. master-v16, analyst-w12. " +
+      "Ids are per-session, not per-directory: several sessions in one repo should register as e.g. planner, implementer, reviewer. " +
       "Auto-runs at startup when C2C_ID is set in the environment.",
     inputSchema: {
-      id: z.string().describe('Short unique session id, e.g. "master-v16", "analyst-w12", "AG-master"'),
+      id: z.string().describe('Short unique session id, e.g. "planner", "api-worker", "reviewer"'),
       projectPath: z.string().optional().describe("Absolute project root. Defaults to this session's working directory."),
-      role: z.string().optional().describe('Agent role, e.g. "master", "analyst", "figure_editor"'),
+      role: z.string().optional().describe('Role of this session, e.g. "planner", "implementer", "reviewer"'),
       description: z.string().optional().describe("One line on what this session is working on"),
     },
   },
@@ -680,11 +674,9 @@ server.registerTool(
     };
 
     for (;;) {
-      // PATCH: filesystem first, every iteration. Upstream only consults its
-      // in-process notification queue and does a single filesystem check after
-      // the timeout expires — so mail that arrived while this MCP process was
-      // restarting, or from a sender whose push failed, was invisible for the
-      // whole wait.
+      // Filesystem first, every iteration. Consulting only the in-process
+      // notification queue would hide mail that arrived while this process was
+      // restarting, or that came from a sender whose push failed.
       const msgs = drain();
       if (msgs.length > 0) {
         pendingNotifications.length = 0; // those wake-ups are now accounted for
@@ -812,9 +804,8 @@ server.registerTool(
 // Start
 // ---------------------------------------------------------------------------
 async function main() {
-  // PATCH: auto-register from the environment, so `C2C_ID=master-v16 claude`
-  // is reachable from the first turn without the operator remembering to ask
-  // for registration.
+  // Auto-register from the environment, so `C2C_ID=my-session claude` is
+  // reachable from the first turn without the operator remembering to ask.
   if (process.env.C2C_ID) {
     try {
       await doRegister({
